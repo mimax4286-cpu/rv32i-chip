@@ -1,0 +1,17 @@
+# LibreLane run outputs (huge; handed over via Release assets, never committed)
+librelane/runs/
+librelane/config_colab.yaml
+
+# Generated tool setup (restored via actions/cache on the runner)
+.venv-gha/
+.ciel/
+colab-bin/
+
+# Result bundles and flow logs
+rv32i-colab200a-results.tar.gz
+colab200a-flow.log
+ckpt.tar.gz
+
+# Python
+__pycache__/
+*.pyc
