@@ -1,0 +1,289 @@
+# librelane/config.yaml -- LibreLane Classic flow for rv32i_soc_top
+# Spec: RV32I Chip Specification v1.0 (M0 fixed), sections 2, 5, 7
+#   Top module: rv32i_soc_top (Verilog-2005)
+#   PDK: SkyWater Sky130A, standard cells sky130_fd_sc_hd (default proposal)
+#   Target clock: 20 MHz at the typical (TT) corner -> CLOCK_PERIOD
+#     50 ns (user decision, 2026-11-30; was 50 MHz / 20 ns from spec
+#     7.2). The slower TT target leaves headroom for the wire delay
+#     that place-and-route adds. SS/FF are reference only -- see the
+#     "Timing sign-off policy" block below CLOCK_PERIOD.
+#   Flow: Classic (RTL -> synthesis -> floorplan -> placement -> CTS ->
+#         routing -> DRC/LVS -> timing). Run from the project root:
+#           librelane librelane/config.yaml
+#         (or: librelane --pdk-root $HOME/.ciel librelane/config.yaml)
+#
+# Notes / provisional decisions (see README.md, M2/M2-extension/M3 sections):
+#   - M2 extension: the low 16 KiB of the RAM window
+#     (0x0000_0000-0x0000_3FFF) is on-chip SRAM (src/rv32i_sram.v, 8x
+#     sky130_sram_2kbyte_1rw1r_32x512_8 OpenRAM macros, instances
+#     u_sram.u_bank0..u_bank7). The external memory bus is REMOVED:
+#     the upper window (0x0000_4000-0x0000_FFFF) is unmapped (read 0 /
+#     write ignored). The top has 28 pins (was 162 with the bus).
+#     This deviates from spec v1.0 (external interface for the whole
+#     window); the spec PDF is not rewritten, the change is in README.md.
+#   - The SRAM macro files below are absolute paths into the Ciel PDK
+#     install ($HOME/.ciel/sky130A). On another machine, point them at
+#     the local sky130_sram_macros install instead. Macro placement is
+#     given explicitly in MACROS.instances (see below; added
+#     2026-11-30 after the flow stopped at OpenROAD.GeneratePDN with
+#     PDN-0235 "unplaced macros"); the PDN hook regex matches the
+#     eight bank instances. The flow has NOT been run to completion in
+#     this VM (no Nix/Docker, no OpenROAD/Magic/KLayout): the config
+#     was validated by loading it with LibreLane 3.0.17's own config
+#     parser only -- placement, DRC/LVS, timing and GDSII are untested.
+#   - Pin placement FIXED on 2026-11-30 (user decision, spec 9.3
+#     item 7): signal pins are placed by librelane/pin_order.cfg
+#     (IO_PIN_ORDER_CFG below; 28 pins, 7 per side, grouped by bus).
+#     Power: one set of core VDD, core GND, IO VDD, IO GND at EACH
+#     of the four corners (4 sets = 16 power pads in total). Power
+#     pads are NOT RTL signal pins: in this macro-level Classic flow
+#     the core supply is the PDN (vccd1/vssd1) and IO pads belong to
+#     a chip-level pad ring (sky130_ef_io), which is NOT instantiated
+#     in this design -- see README.md, "Pin placement (fixed,
+#     2026-11-30)". Package selection is still open.
+#   - No die-area / utilisation target is fixed in v1 (spec section 6):
+#     record the flow-reported area and utilisation instead.
+#     Yosys-only synthesis (tools/yosys_synth.sh, M2 extension):
+#     11,306 cells, logic 109,690 um^2 = 0.110 mm^2 (results/yosys-synth.log);
+#     SRAM macro area 8x 284,538 um^2 = 2.276 mm^2 added separately,
+#     total 2.386 mm^2 (M2: 11,034 cells, 4x macro = 1.138 mm^2,
+#     total 1.246 mm^2). Routing/fillers/IO excluded.
+#   - Testbenches are NOT included in VERILOG_FILES.
+
+DESIGN_NAME: rv32i_soc_top
+VERILOG_FILES:
+  - dir::../src/rv32i_core.v
+  - dir::../src/rv32i_periph.v
+  - dir::../src/rv32i_soc_top.v
+  - dir::../src/rv32i_sram.v
+  - dir::../src/rv32i_prefix_adder.v
+CLOCK_PORT: clk
+CLOCK_PERIOD: 50
+
+# Core utilisation: 40% (added 2026-11-30, run tt20m20261130b).
+# The first 50 ns run (tt20m20261130a, LibreLane default util 50%)
+# failed at OpenROAD.GlobalRouting with GRT-0116: after 150 extra
+# iterations the final congestion report still showed total
+# overflow 21,975, concentrated on met1 (5,283) and met2 (14,213)
+# while overall usage was only 16.65% -- diffuse LOCAL congestion
+# on the lower layers around the SRAM macros / dense cell strips,
+# not a global capacity problem. Enlarging the die (util 50 -> 40)
+# is the standard remedy: it spreads the standard cells and widens
+# the routing space around the macros. The SRAM macro instance
+# locations below are absolute and remain inside the larger core;
+# the timing target (above) is unchanged.
+FP_CORE_UTIL: 40
+
+# Global-routing congestion escape (added 2026-11-30, run
+# tt20m20261130b resume): GRT_ALLOW_CONGESTION is set to true.
+# Rationale, from the two failed attempts above: the GRT overflow
+# is NOT diffuse density congestion -- enlarging the die changed
+# the total overflow from 21,975 (util 50) to ~23,198 (util 40),
+# i.e. not at all, while per-tile max overflow stayed tiny
+# (<=6) and overall layer usage stayed low (met1 13%, met2 15%).
+# The overflow is a property of the netlist + blockage/capacity
+# model in OpenROAD's coarse GRT tiles, not of the floorplan.
+# Global routing is only an estimator: the detailed router
+# (TritonRoute) works at track level, may deviate from the guide,
+# and the flow's own downstream checkers (Checker.TrDRC, antenna,
+# Magic/KLayout DRC, LVS, signoff STA) remain the arbiters of
+# routability. If detailed routing leaves DRC violations, the
+# flow still fails there -- this setting only moves the decision
+# from the estimator to the real router.
+GRT_ALLOW_CONGESTION: true
+
+# Timing sign-off policy (user decision, 2026-11-30): the target is
+# 20 MHz at the typical corner (TT; CLOCK_PERIOD 50 ns above, chosen
+# to leave headroom for routing wire delay). SS and FF corners are
+# still computed by every STA step and reported, but they are
+# REFERENCE ONLY and must not fail the flow; the pass/fail judgement
+# is TT only. LibreLane's Checker.SetupViolations /
+# Checker.HoldViolations gate on the *_VIOLATION_CORNERS wildcards
+# below (a violation at a matched corner raises an error, at an
+# unmatched corner only a warning). The resolved defaults of the
+# previous runs were TIMING_VIOLATION_CORNERS=["*tt*"] (set by the
+# pdk_compat migration, so setup was already TT-only) but
+# HOLD_VIOLATION_CORNERS=["*"] (the HoldViolations checker's
+# built-in corner_override), so a hold violation at SS/FF would
+# have failed the flow. Setting all three variables explicitly
+# pins the judgement to TT corners for both setup and hold.
+SETUP_VIOLATION_CORNERS:
+  - "*tt*"
+HOLD_VIOLATION_CORNERS:
+  - "*tt*"
+TIMING_VIOLATION_CORNERS:
+  - "*tt*"
+PDK: sky130A
+STD_CELL_LIBRARY: sky130_fd_sc_hd
+
+# PDK config workaround (added 2026-11-30): the Ciel-fetched PDK
+# (open_pdks 2fdf40d5) ships a LibreLane-style config.tcl that defines
+# the SCL liberty map as CELL_LIBS and DEFAULT_CORNER as
+# "nom_tt_025C_1v80". LibreLane 3.0.17 does not know CELL_LIBS; its
+# pdk_compat migration instead looks for the old OpenLane LIB_SYNTH /
+# LIB_SLOWEST / LIB_FASTEST variables, finds none, and overwrites
+# LIB with {} and DEFAULT_CORNER with "nom_". With an empty LIB,
+# Yosys.Synthesis runs dfflibmap without -liberty and aborts
+# ("Missing `-liberty liberty_file' option!"). Restating the exact
+# CELL_LIBS contents as LIB here (design config wins over PDK config)
+# fixes both variables. Keys/values copied verbatim from
+# $PDK_ROOT/sky130A/libs.tech/librelane/config.tcl.
+DEFAULT_CORNER: "nom_tt_025C_1v80"
+LIB:
+  "*_tt_025C_1v80":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+  "*_ff_n40C_1v95":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__ff_n40C_1v95.lib
+  "*_ss_100C_1v60":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__ss_100C_1v60.lib
+
+# Signal pin placement (fixed 2026-11-30): custom pin order file for
+# Odb.CustomIOPlacement. FP_PIN_ORDER_CFG is the deprecated name in
+# LibreLane 3.0.17; IO_PIN_ORDER_CFG is the current one. The file
+# lists all 28 signal pins exactly once (7 per side); power pins are
+# not signal pins and are not listed (see header note / README).
+IO_PIN_ORDER_CFG: dir::pin_order.cfg
+ERRORS_ON_UNMATCHED_IO: both
+
+# On-chip SRAM macros (M2 extension): OpenRAM
+# sky130_sram_2kbyte_1rw1r_32x512_8, 8 instances = 16 KiB. The macro
+# Verilog model is a blackbox for synthesis (Yosys: read_verilog -lib,
+# see tools/yosys_synth.sh).
+MACROS:
+  sky130_sram_2kbyte_1rw1r_32x512_8:
+    gds:
+      - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds
+    lef:
+      - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef
+    lib:
+      "*":
+        - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib
+    # vh (Verilog header view of the macro): added 2026-11-30 for the
+    # Verilator lint step. Verilator.Lint blackboxes macros from their
+    # vh/pnl/nl views; without any view it reports MODMISSING x8 for
+    # the SRAM banks (this was masked until the USEBEFOREDECL errors
+    # in rv32i_core.v were fixed, because Verilator aborted before
+    # the missing-module check). The PDK behavioural model cannot be
+    # the nl view: the lint step's Yosys blackboxing drops the
+    # model's parameters, and rv32i_sram.v instantiates the macro
+    # with #(.VERBOSE(0)) (Verilator: PINNOTFOUND x8). So vh points
+    # to a port/parameter-compatible header in this directory
+    # (sram_macro_bb.v). Simulation/synthesis do not use it.
+    vh:
+      - dir::sram_macro_bb.v
+    # Instance locations (added 2026-11-30): the Classic flow does
+    # NOT place macros automatically before OpenROAD.GeneratePDN --
+    # Odb.ManualMacroPlacement only applies locations given here, and
+    # pdngen aborts with "[PDN-0235] Design has unplaced macros" when
+    # any macro is unplaced. Macro LEF size: 683.1 x 416.54 um.
+    # Floorplan die (FP_CORE_UTIL 50, aspect 1.0): 2194.87 x 2205.59 um,
+    # core (5.52, 10.88)-(2189.14, 2192.32) um. (With FP_CORE_UTIL 40
+    # -- see the note at CLOCK_PERIOD -- the die/core grow to roughly
+    # 2450 x 2460 um and the core right edge is at x=2447.66 um.)
+    # Previous layout (2026-11-30, run full20261130e): 2 columns x 4
+    # rows, 40 um gaps, all orientation N, clustered in the lower-left
+    # (x=20.0/743.1, y=20.0/476.54/933.08/1389.62). That run completed
+    # the flow and produced GDSII, but DetailedRouting did not
+    # converge (violations 82,088 -> 17,833 over 7 iterations, ~15k
+    # Shorts dominant, TrDRC 32,898, KLayout DRC 6,485): the GRT
+    # overflow was unchanged by die enlargement, pointing at LOCAL
+    # congestion around the macro cluster.
+    # Plan B layout (2026-12-01, run planb20261201a): two clusters
+    # of 1 column x 4 rows at the left and right core edges, leaving
+    # a ~1041 um wide central channel for the standard cells. Left
+    # cluster banks 0-3 at x=20.0; right cluster banks 4-7 at
+    # x=1744.56 (20 um right margin: 1744.56+683.1=2427.66 against
+    # the core edge 2447.66). Rows at y=20.0/476.54/933.08/1389.62
+    # (40 um gaps), all orientation N. Result: GRT overflow improved
+    # to 19,782 (from 23,198), and the first DetailedRouting
+    # iteration ended at 58,148 violations (from 82,088) -- better,
+    # but a congestion heatmap of that run showed pin-access
+    # congestion concentrated at the MIDDLE banks, whose pins face
+    # the narrow 40 um inter-row channels. The user stopped that
+    # run before DRT convergence and approved the wide-gap variant
+    # below (the planb20261201a run directory is preserved and its
+    # DetailedRouting can still be resumed from step 47's state).
+    # Wide-gap layout (user decision 2026-12-01, run
+    # widegap20261201a): same two clusters and x positions as
+    # Plan B, but the row pitch was widened from 456.54 to
+    # 576.54 um (row gap 40 -> 160 um), so every bank -- the
+    # middle ones in particular -- gets a wide open channel on
+    # its top and bottom edges. Rows were at
+    # y=20.0/596.54/1173.08/1749.62; the top row ended at
+    # 1749.62+416.54=2166.16, ~285 um below the core top edge
+    # (2450.72). Result: GRT overflow 491 (first GRT; 650 in the
+    # post-antenna-repair re-measurement), DRT iteration 1 ended
+    # at 12,833 in-progress / 14,584 recounted, decaying to a
+    # 53-76 violation oscillation band (met4/met5 Spacing/Short
+    # only) -- but the DRT step never completed on this VM
+    # (reboots every ~2 h vs. 3 h+ single-process DRT), so
+    # TrDRC/DRC/STA/GDSII were never obtained for that run.
+    # Current layout (gap-200, user decision 2026-12-01, run
+    # gap20020261201a): same clusters and x positions again, row
+    # pitch widened once more, 576.54 -> 616.54 um (row gap
+    # 160 -> 200 um), to shrink the DRT residual violations.
+    # Rows are now at y=20.0/636.54/1253.08/1869.62; the top row
+    # ends at 1869.62+416.54=2286.16, ~164.56 um below the core
+    # top edge (2450.72). No die enlargement. All orientation N.
+    # Instance names are the full hierarchical names from the
+    # synthesized netlist.
+    instances:
+      u_periph.u_sram.u_bank0:
+        location: [20.0, 20.0]
+        orientation: N
+      u_periph.u_sram.u_bank1:
+        location: [20.0, 636.54]
+        orientation: N
+      u_periph.u_sram.u_bank2:
+        location: [20.0, 1253.08]
+        orientation: N
+      u_periph.u_sram.u_bank3:
+        location: [20.0, 1869.62]
+        orientation: N
+      u_periph.u_sram.u_bank4:
+        location: [1744.56, 20.0]
+        orientation: N
+      u_periph.u_sram.u_bank5:
+        location: [1744.56, 636.54]
+        orientation: N
+      u_periph.u_sram.u_bank6:
+        location: [1744.56, 1253.08]
+        orientation: N
+      u_periph.u_sram.u_bank7:
+        location: [1744.56, 1869.62]
+        orientation: N
+
+EXTRA_LEFS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef
+EXTRA_GDS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds
+# NOTE (2026-11-30): the SRAM macro liberty is deliberately NOT listed
+# in EXTRA_LIBS. It is already provided to every step through the
+# MACROS "lib" view above (OpenROAD steps add MACROS lib views to
+# their liberty list; synthesis blackboxes the macro from the "vh"
+# view). Listing it in EXTRA_LIBS as well made LibreLane's Verilog
+# steps (Yosys.JsonHeader, Yosys.Synthesis) read the liberty-derived
+# blackbox IN ADDITION TO the vh header; the liberty blackbox has no
+# parameters, so the #(.VERBOSE(0)) instantiation in src/rv32i_sram.v
+# failed with "does not have a parameter named 'VERBOSE'" and the
+# flow stopped at Yosys.JsonHeader even with a Pyosys-capable Yosys.
+# EXTRA_LEFS is likewise redundant with the MACROS lef view but is
+# harmless (LEF views are never turned into Verilog blackboxes), so
+# it is kept as-is.
+
+# Power connections for the SRAM macros: <instance-regex> <vdd> <gnd>
+# <macro-vdd-pin> <macro-gnd-pin>. The macro LEF defines vccd1/vssd1.
+PDN_MACRO_CONNECTIONS:
+  - ".*u_bank[0-7] vccd1 vssd1 vccd1 vssd1"
+
+# Detailed-placement legalization window (added 2026-11-30, run
+# full20261130d): with the LibreLane defaults (500 um x 100 um, i.e.
+# only +/-36 rows vertically), OpenROAD.RepairDesignPostGPL aborted
+# with DPL-0036 -- 23 instances (out of 15,390) found no legal site
+# within the window in the macro-dense left half of the die, in both
+# diamond search and rip-up-and-replace. Widening the search window
+# lets the legalizer reach the free sites that exist elsewhere in the
+# core (overall utilization ~40%). This changes no timing target and
+# no RTL; it only widens the DPL site search.
+PL_MAX_DISPLACEMENT_X: 1000
+PL_MAX_DISPLACEMENT_Y: 1000
