@@ -73,6 +73,12 @@ CLOCK_PERIOD: 50
 # locations below are absolute and remain inside the larger core;
 # the timing target (above) is unchanged.
 FP_CORE_UTIL: 40
+# TRIAL halo30 (2026-12-06, branch trial/halo30): vertical macro
+# halo 10 -> 30 um, pushing standard cells off the macro pin-edge
+# aprons (358 antenna diodes sit within 30 um of macro edges).
+# Single-change trial vs. the run #1 baseline; see
+# drt-reduction-investigation.md, recommendation 2.
+FP_MACRO_VERTICAL_HALO: 30
 
 # Global-routing congestion escape (added 2026-11-30, run
 # tt20m20261130b resume): GRT_ALLOW_CONGESTION is set to true.
