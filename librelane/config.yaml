@@ -227,30 +227,37 @@ MACROS:
     # top edge (2450.72). No die enlargement. All orientation N.
     # Instance names are the full hierarchical names from the
     # synthesized netlist.
+    # TRIAL gap-redist (2026-12-06, branch trial/gap-redist):
+    # row gaps redistributed A=160 / B=300 / C=160 um (was uniform
+    # 200 um), widening only the middle gap B where congestion
+    # concentrates. Rows at y=20.0/596.54/1313.08/1889.62; the top
+    # row ends at 2306.16, ~144.56 um below the core top edge.
+    # Single-change trial vs. the run #1 baseline; see
+    # drt-reduction-investigation.md, recommendation 1.
     instances:
       u_periph.u_sram.u_bank0:
         location: [20.0, 20.0]
         orientation: N
       u_periph.u_sram.u_bank1:
-        location: [20.0, 636.54]
+        location: [20.0, 596.54]
         orientation: N
       u_periph.u_sram.u_bank2:
-        location: [20.0, 1253.08]
+        location: [20.0, 1313.08]
         orientation: N
       u_periph.u_sram.u_bank3:
-        location: [20.0, 1869.62]
+        location: [20.0, 1889.62]
         orientation: N
       u_periph.u_sram.u_bank4:
         location: [1744.56, 20.0]
         orientation: N
       u_periph.u_sram.u_bank5:
-        location: [1744.56, 636.54]
+        location: [1744.56, 596.54]
         orientation: N
       u_periph.u_sram.u_bank6:
-        location: [1744.56, 1253.08]
+        location: [1744.56, 1313.08]
         orientation: N
       u_periph.u_sram.u_bank7:
-        location: [1744.56, 1869.62]
+        location: [1744.56, 1889.62]
         orientation: N
 
 EXTRA_LEFS:
