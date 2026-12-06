@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+# yosys shim for LibreLane on Colab (adapted from the local VM's
+# tools/bin/yosys -- see project README, 2026-11-30 section).
+#
+# LibreLane 3.x runs all Yosys steps through Pyosys:
+#     yosys -y <script.py> [-Q|-q|-qq] -- <script args...>
+# which needs a Yosys built with Pyosys support (`yosys -y`). The
+# PyPI `pyosys` wheel (0.71.post40) provides libyosys only as a
+# Python module -- it ships no `yosys` executable -- so this shim
+# stands in for it:
+#
+#   argv[1] == "-y": run the given Python script with this
+#                    interpreter, dropping Yosys flags up to and
+#                    including "--". (Identical to the local shim;
+#                    this is the only mode the LibreLane flow uses.)
+#   "-V"/"--version": print the pyosys/libyosys version.
+#   otherwise:       safety-net emulation of a plain yosys call via
+#                    libyosys.run_pass: -p "cmd; cmd" strings and
+#                    bare script files are executed in order.
+#                    The flow is not expected to use this mode.
+import sys
+
+
+def _version():
+    import importlib.metadata as md
+
+    try:
+        from pyosys import libyosys as ys
+
+        ver = ys.yosys_maybe_version()
+    except Exception:
+        ver = "?"
+    print(f"Yosys (pyosys {md.version('pyosys')}, libyosys {ver})")
+
+
+def main():
+    args = sys.argv[1:]
+
+    if args and args[0] == "-y":
+        import os
+
+        script = args[1]
+        rest = args[2:]
+        # Drop Yosys-side flags (-Q, -q, -qq) up to the "--" separator.
+        while rest and rest[0] != "--":
+            rest = rest[1:]
+        if rest and rest[0] == "--":
+            rest = rest[1:]
+        os.execv(sys.executable, [sys.executable, script] + rest)
+
+    if args and args[0] in ("-V", "--version"):
+        _version()
+        return
+
+    # Safety-net plain mode via libyosys.
+    from pyosys import libyosys as ys
+
+    ys.yosys_setup()
+    commands = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "-p" and i + 1 < len(args):
+            commands.extend(c.strip() for c in args[i + 1].split(";"))
+            i += 2
+        elif a.startswith("-"):
+            i += 1  # ignore other flags (-Q, -q, -T, ...)
+        else:
+            with open(a) as f:
+                commands.extend(
+                    line.strip() for line in f if line.strip()
+                )
+            i += 1
+    for cmd in commands:
+        if cmd:
+            ys.run_pass(cmd)
+    ys.yosys_shutdown()
+
+
+if __name__ == "__main__":
+    main()
