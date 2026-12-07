@@ -32,13 +32,28 @@ fi
 echo "===== GDSII ====="
 ls -la "$RUN_DIR/final/gds/" 2>/dev/null || echo "final/gds/ がありません"
 
+# GDSII の回収: フローが最終段まで到達しないと final/gds/ に昇格しないため、
+# KLayout.StreamOut の出力 (58-klayout-streamout/*.klayout.gds) も tar に含める。
+# (2026-12-07 実行#4: StreamOut は GDS を書いたが final/ 未昇格で回収できなかった)
+GDS_REL=""
+for f in "$RUN_DIR"/*-klayout-streamout/*.klayout.gds; do
+    if [ -f "$f" ]; then
+        GDS_REL="${f#$RUN_DIR/}"
+        echo "StreamOut GDS を回収対象に追加: $GDS_REL"
+        ls -la "$f"
+    fi
+done
+
 echo "===== 持ち帰り用 tar.gz ====="
 OUT="rv32i-colab200a-results.tar.gz"
+TAR_PATHS="final"
 if [ -f "$RUN_DIR/flow.log" ]; then
-    tar czf "$OUT" -C "$RUN_DIR" final flow.log
-else
-    tar czf "$OUT" -C "$RUN_DIR" final
+    TAR_PATHS="$TAR_PATHS flow.log"
 fi
+if [ -n "$GDS_REL" ]; then
+    TAR_PATHS="$TAR_PATHS $GDS_REL"
+fi
+tar czf "$OUT" -C "$RUN_DIR" $TAR_PATHS
 ls -la "$OUT"
 echo "結果ファイル: $(pwd)/$OUT (ワークフローが Release 資産へアップロードします)"
 echo "collect_results: OK"
