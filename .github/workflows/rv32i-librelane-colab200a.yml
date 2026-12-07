@@ -175,6 +175,11 @@ jobs:
       # 開始直後にエラーメッセージなしでプロセスが突然死した (2回連続で再現)。
       # 設計を作るステップではなくアンテナ特性の事後チェックなので、
       # 2026-12-07 の判断でスキップして残り (KLayout DRC 等) の完走を狙う。
+      # 実行#6 では死に場所が1ステップ後ろ (KLayout DRC 開始直後) にずれた
+      # だけで、Render (59) 直後の最初の重いステップが死ぬパターンが3回連続。
+      # Render 自体は成功するがレイアウト画像を作るだけのステップなので、
+      # 実行#7 では KLayout.Render もスキップし、Render 後リソース枯渇説を
+      # 直接試す。単一変更の試行: チェックポイント・leg は #6 と同一。
       - name: Finish flow from DetailedRouting (Case B)
         run: |
           . .venv-gha/bin/activate
@@ -185,7 +190,7 @@ jobs:
             -F OpenROAD.DetailedRouting \
             -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
             -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
-            -S Odb.CheckDesignAntennaProperties \
+            -S Odb.CheckDesignAntennaProperties -S KLayout.Render \
             librelane/config_colab.yaml
 
       # --- 結果の回収 ---
