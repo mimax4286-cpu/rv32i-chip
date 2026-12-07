@@ -139,8 +139,13 @@ jobs:
           # 再開の必須前提: GRT ステップの入力が存在すること (再開手順書どおり)
           ls librelane/runs/${RUN_TAG}/*-openroad-globalrouting/state_in.json
 
-      # --- GRT から再開して完走 (手順書のケースBコマンド) ---
-      - name: Resume flow from GlobalRouting (Case B)
+      # --- GRT から再開 (ケースB)。ただし DRT の前に「修復後 GRT」を挟む3段構成 ---
+      # 理由 (2026-12-06 ローカル検証で確定): RepairAntennas のリーガライズで
+      # 数千セルがフリップし、修復前ガイドがピンをカバーしなくなり DRT-0218
+      # (Guide is not connected to design) で落ちる。修復後に GRT を再実行して
+      # ガイドを再生成すると DRT はガイド読み込みを通過する (full20261130e の
+      # ステップ46→47 の前例どおり)。
+      - name: Resume flow to RepairAntennas (Case B)
         run: |
           . .venv-gha/bin/activate
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
@@ -149,7 +154,31 @@ jobs:
             librelane/config.yaml > librelane/config_colab.yaml
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
-            -F OpenROAD.GlobalRouting \
+            -F OpenROAD.GlobalRouting -T OpenROAD.RepairAntennas \
+            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
+            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
+            librelane/config_colab.yaml
+
+      - name: Re-run GlobalRouting after antenna repair
+        run: |
+          . .venv-gha/bin/activate
+          export PATH="${{ github.workspace }}/colab-bin:$PATH"
+          export OMP_NUM_THREADS=4
+          librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --run-tag "$RUN_TAG" \
+            -F OpenROAD.GlobalRouting -T OpenROAD.GlobalRouting \
+            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
+            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
+            librelane/config_colab.yaml
+
+      - name: Finish flow from DetailedRouting (Case B)
+        run: |
+          . .venv-gha/bin/activate
+          export PATH="${{ github.workspace }}/colab-bin:$PATH"
+          export OMP_NUM_THREADS=4
+          librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --run-tag "$RUN_TAG" \
+            -F OpenROAD.DetailedRouting \
             -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
             -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
             librelane/config_colab.yaml
@@ -171,4 +200,7 @@ jobs:
           path: |
             librelane/runs/${{ env.RUN_TAG }}/flow.log
             librelane/runs/${{ env.RUN_TAG }}/**/*.log
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.guide
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
           if-no-files-found: ignore
