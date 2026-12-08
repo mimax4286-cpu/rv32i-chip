@@ -206,6 +206,9 @@ jobs:
           bash colab-tools/collect_results.sh || true
           gh release upload "$CKPT_TAG" \
             rv32i-colab200a-results.tar.gz --clobber || true
+      # 2026-12-09: TrDRC の座標レポート (.drc) も回収する。残存231件の
+      # 発生箇所 (ギャップB / マクロピン辺 / PDN ストライプ近傍) を特定する
+      # ため。従来の glob では **/*.log 等のみで座標が残らなかった。
       - name: Upload flow log as artifact (軽いので artifact で十分)
         if: always()
         uses: actions/upload-artifact@v4
@@ -217,4 +220,5 @@ jobs:
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.guide
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
+            librelane/runs/${{ env.RUN_TAG }}/*-checker-trdrc/*
           if-no-files-found: ignore
