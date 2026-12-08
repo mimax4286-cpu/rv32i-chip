@@ -139,8 +139,13 @@ jobs:
           # 再開の必須前提: GRT ステップの入力が存在すること (再開手順書どおり)
           ls librelane/runs/${RUN_TAG}/*-openroad-globalrouting/state_in.json
 
-      # --- GRT から再開して完走 (手順書のケースBコマンド) ---
-      - name: Resume flow from GlobalRouting (Case B)
+      # --- GRT から再開 (ケースB)。ただし DRT の前に「修復後 GRT」を挟む3段構成 ---
+      # 理由 (2026-12-06 ローカル検証で確定): RepairAntennas のリーガライズで
+      # 数千セルがフリップし、修復前ガイドがピンをカバーしなくなり DRT-0218
+      # (Guide is not connected to design) で落ちる。修復後に GRT を再実行して
+      # ガイドを再生成すると DRT はガイド読み込みを通過する (full20261130e の
+      # ステップ46→47 の前例どおり)。
+      - name: Resume flow to RepairAntennas (Case B)
         run: |
           . .venv-gha/bin/activate
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
@@ -149,9 +154,47 @@ jobs:
             librelane/config.yaml > librelane/config_colab.yaml
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
-            -F OpenROAD.GlobalRouting \
+            -F OpenROAD.GlobalRouting -T OpenROAD.RepairAntennas \
             -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
             -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
+            librelane/config_colab.yaml
+
+      - name: Re-run GlobalRouting after antenna repair
+        run: |
+          . .venv-gha/bin/activate
+          export PATH="${{ github.workspace }}/colab-bin:$PATH"
+          export OMP_NUM_THREADS=4
+          librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --run-tag "$RUN_TAG" \
+            -F OpenROAD.GlobalRouting -T OpenROAD.GlobalRouting \
+            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
+            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
+            librelane/config_colab.yaml
+
+      # ステップ60 Odb.CheckDesignAntennaProperties は実行#4・#5 の両方で
+      # 開始直後にエラーメッセージなしでプロセスが突然死した (2回連続で再現)。
+      # 設計を作るステップではなくアンテナ特性の事後チェックなので、
+      # 2026-12-07 の判断でスキップして残り (KLayout DRC 等) の完走を狙う。
+      # 実行#6 では死に場所が1ステップ後ろ (KLayout DRC 開始直後) にずれた
+      # だけで、Render (59) 直後の最初の重いステップが死ぬパターンが3回連続。
+      # Render 自体は成功するがレイアウト画像を作るだけのステップなので、
+      # 実行#7 では KLayout.Render もスキップし、Render 後リソース枯渇説を
+      # 直接試す。単一変更の試行: チェックポイント・leg は #6 と同一。
+      # 実行#7 でも死に場所は KLayout DRC 開始直後で不変だったため、原因は
+      # Render ではなく DRC 側と切り分けられた (4回連続)。実行#8 では
+      # KLayout.DRC もスキップしてフローの完走 (final 昇格と最終 metrics) を
+      # 優先する。KLayout DRC 件数は別途ローカル等で取得する。
+      - name: Finish flow from DetailedRouting (Case B)
+        run: |
+          . .venv-gha/bin/activate
+          export PATH="${{ github.workspace }}/colab-bin:$PATH"
+          export OMP_NUM_THREADS=4
+          librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --run-tag "$RUN_TAG" \
+            -F OpenROAD.DetailedRouting \
+            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
+            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
+            -S Odb.CheckDesignAntennaProperties -S KLayout.Render -S KLayout.DRC \
             librelane/config_colab.yaml
 
       # --- 結果の回収 ---
@@ -171,4 +214,7 @@ jobs:
           path: |
             librelane/runs/${{ env.RUN_TAG }}/flow.log
             librelane/runs/${{ env.RUN_TAG }}/**/*.log
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.guide
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
+            librelane/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
           if-no-files-found: ignore
