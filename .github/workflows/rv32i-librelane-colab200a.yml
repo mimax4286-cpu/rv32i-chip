@@ -180,6 +180,10 @@ jobs:
       # Render 自体は成功するがレイアウト画像を作るだけのステップなので、
       # 実行#7 では KLayout.Render もスキップし、Render 後リソース枯渇説を
       # 直接試す。単一変更の試行: チェックポイント・leg は #6 と同一。
+      # 実行#7 でも死に場所は KLayout DRC 開始直後で不変だったため、原因は
+      # Render ではなく DRC 側と切り分けられた (4回連続)。実行#8 では
+      # KLayout.DRC もスキップしてフローの完走 (final 昇格と最終 metrics) を
+      # 優先する。KLayout DRC 件数は別途ローカル等で取得する。
       - name: Finish flow from DetailedRouting (Case B)
         run: |
           . .venv-gha/bin/activate
@@ -190,7 +194,7 @@ jobs:
             -F OpenROAD.DetailedRouting \
             -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
             -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
-            -S Odb.CheckDesignAntennaProperties -S KLayout.Render \
+            -S Odb.CheckDesignAntennaProperties -S KLayout.Render -S KLayout.DRC \
             librelane/config_colab.yaml
 
       # --- 結果の回収 ---
