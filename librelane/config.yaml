@@ -276,6 +276,15 @@ EXTRA_GDS:
 PDN_MACRO_CONNECTIONS:
   - ".*u_bank[0-7] vccd1 vssd1 vccd1 vssd1"
 
+# Trial 3 (PDN phase shift, 2026-12-09 draft, NOT dispatched):
+# PDN_HOFFSET 16.65 (LibreLane default, not set in main config) -> 93.24
+# = 16.65 + 153.18/2 (PDN_HPITCH half-pitch). Shifts the met5 stripe
+# group off the SRAM bank bottom-edge lines so the via4 stacks move
+# out of the port0 pin field (see drt-reduction-investigation.md §C).
+# Single-change trial vs main; diagnostic: if the 231 residuals move,
+# PG is involved; if unchanged, signal-vs-signal dominates.
+PDN_HOFFSET: 93.24
+
 # Detailed-placement legalization window (added 2026-11-30, run
 # full20261130d): with the LibreLane defaults (500 um x 100 um, i.e.
 # only +/-36 rows vertically), OpenROAD.RepairDesignPostGPL aborted
