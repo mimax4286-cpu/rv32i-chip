@@ -217,4 +217,61 @@ module rv32i_sram (
         .addr1 (i_addr[8:0]), .dout1 (dout1_7)
     );
 
+    // Trial 4 (2026-12-09): pre-inserted antenna diodes on every
+    // per-bank dout net (dout0/dout1, 16 x 32 = 512 diodes). In the
+    // baseline flow these nets are exactly where OpenROAD's antenna
+    // repair lands almost all of its SRAM-net diodes (295 of 309,
+    // counted in run #11's final DEF), and each post-DRT repair cycle
+    // re-routes around the zero-margin macro pin field and adds DRC
+    // violations (run #11: 60 -> 117 -> 174 -> 231). Tying a diode to
+    // each dout bit from the start is meant to keep these nets out of
+    // the repair cycles entirely: placement and routing of the diodes
+    // happen in the main flow, not in repair re-routes. Input-side
+    // nets (addr/din/clk/control) get no diodes: their receivers are
+    // macro pins, the antenna checker assigns them no gate area, and
+    // the baseline repair inserted ~none there (din0: 14, rest: 0).
+    rv32i_diode32 u_diodes_d0_0 (.sig(dout0_0));
+    rv32i_diode32 u_diodes_d0_1 (.sig(dout0_1));
+    rv32i_diode32 u_diodes_d0_2 (.sig(dout0_2));
+    rv32i_diode32 u_diodes_d0_3 (.sig(dout0_3));
+    rv32i_diode32 u_diodes_d0_4 (.sig(dout0_4));
+    rv32i_diode32 u_diodes_d0_5 (.sig(dout0_5));
+    rv32i_diode32 u_diodes_d0_6 (.sig(dout0_6));
+    rv32i_diode32 u_diodes_d0_7 (.sig(dout0_7));
+    rv32i_diode32 u_diodes_d1_0 (.sig(dout1_0));
+    rv32i_diode32 u_diodes_d1_1 (.sig(dout1_1));
+    rv32i_diode32 u_diodes_d1_2 (.sig(dout1_2));
+    rv32i_diode32 u_diodes_d1_3 (.sig(dout1_3));
+    rv32i_diode32 u_diodes_d1_4 (.sig(dout1_4));
+    rv32i_diode32 u_diodes_d1_5 (.sig(dout1_5));
+    rv32i_diode32 u_diodes_d1_6 (.sig(dout1_6));
+    rv32i_diode32 u_diodes_d1_7 (.sig(dout1_7));
+
+endmodule
+
+// rv32i_diode32 -- ties one sky130 antenna diode to each bit of a
+// 32-bit net. The keep attribute stops synthesis from dropping the
+// single-pin diode instances as unused logic.
+module rv32i_diode32 (
+    input wire [31:0] sig
+);
+    genvar i;
+    generate
+        for (i = 0; i < 32; i = i + 1) begin : g_diode
+            (* keep = "true" *)
+            sky130_fd_sc_hd__diode_2 u_diode (.DIODE(sig[i]));
+        end
+    endgenerate
+endmodule
+
+// Blackbox declaration of the PDK antenna diode cell (single pin
+// DIODE; VPWR/VGND exist only under USE_POWER_PINS in the PDK model,
+// matching how OpenROAD's own repair inserts this cell). Declared
+// here so RTL simulation, lint and synthesis elaborate the
+// instantiations above; the physical cell comes from the PDK
+// liberty/LEF views, exactly like the SRAM macro blackbox.
+module sky130_fd_sc_hd__diode_2 (
+    DIODE
+);
+    input wire DIODE;
 endmodule
