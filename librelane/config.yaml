@@ -244,30 +244,44 @@ MACROS:
     # top edge (2450.72). No die enlargement. All orientation N.
     # Instance names are the full hierarchical names from the
     # synthesized netlist.
+    # TRIAL 6 (2026-12-10, branch trial/column-shift): per-column
+    # x-shift of the macro clusters off the vertical met4 PDN grid
+    # straps, on top of the trial-5 config (PDN_HPITCH/HOFFSET
+    # unchanged). Left column x 20.0 -> 29.55 (+9.55 um), right
+    # column x 1744.56 -> 1748.16 (+3.60 um). Derivation:
+    # column-shift-feasibility.md (LEF pins + run #11 DEF straps,
+    # overlap threshold 0.99 um): left overlapped pins 12 -> 0
+    # (min strap-to-pin centre distance 0.03 -> 1.28 um), right
+    # 4 -> 0 (0.75 -> 1.05 um). No die growth, row gaps unchanged.
+    # Purpose: test whether clearing strap/pin x-overlap lets the
+    # post-DRT antenna-repair re-route (drt-run-1) keep the west
+    # access corridor of bank7/din0[1] (DRT-1231 wall, runs
+    # #13/#14/#15). Margins stay thin (worst edge clearance
+    # 0.29/0.06 um); only the trial run proves the wall is gone.
     instances:
       u_periph.u_sram.u_bank0:
-        location: [20.0, 20.0]
+        location: [29.55, 20.0]
         orientation: N
       u_periph.u_sram.u_bank1:
-        location: [20.0, 636.54]
+        location: [29.55, 636.54]
         orientation: N
       u_periph.u_sram.u_bank2:
-        location: [20.0, 1253.08]
+        location: [29.55, 1253.08]
         orientation: N
       u_periph.u_sram.u_bank3:
-        location: [20.0, 1869.62]
+        location: [29.55, 1869.62]
         orientation: N
       u_periph.u_sram.u_bank4:
-        location: [1744.56, 20.0]
+        location: [1748.16, 20.0]
         orientation: N
       u_periph.u_sram.u_bank5:
-        location: [1744.56, 636.54]
+        location: [1748.16, 636.54]
         orientation: N
       u_periph.u_sram.u_bank6:
-        location: [1744.56, 1253.08]
+        location: [1748.16, 1253.08]
         orientation: N
       u_periph.u_sram.u_bank7:
-        location: [1744.56, 1869.62]
+        location: [1748.16, 1869.62]
         orientation: N
 
 EXTRA_LEFS:
