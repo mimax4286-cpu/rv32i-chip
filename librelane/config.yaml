@@ -51,6 +51,23 @@
 #   - Testbenches are NOT included in VERILOG_FILES.
 
 DESIGN_NAME: rv32i_soc_top
+# PDN stripe placement (trial 5, adopted 2026-12-11 after run #17):
+# Baseline met5 stripe PAIRS (VPWR/VGND, 3.3 um apart) sit at die
+# y = 29.18 + k*153.18 -- within 0.6-7 um of the bank bottom pin-field
+# edges (636.54 / 1253.08 / 1869.62), measured from run #11's final
+# DEF SPECIALNETS. Trial 3's blind half-pitch shift moved them to
+# ~23-34 um from the TOP edges instead (60 -> 28 initial DRT viol.).
+# Here the pitch is made commensurate with the bank-row period
+# (616.54 um / 4 = 154.135) and the phase is chosen so stripe pairs
+# are CENTERED on the row gaps (die y = 536.54 / 1153.08 / 1769.62):
+# every stripe then sits >= ~54 um from every bank edge.
+# Calibration (measured): stripe phase (die, pair centre) =
+# 12.53 + PDN_HOFFSET (mod pitch); run #12 confirmed the 1:1 response
+# (+76.59 offset -> +76.59 stripe shift). Target phase 74.135
+# (= 536.54 mod 154.135) -> PDN_HOFFSET = 74.135 - 12.53 = 61.61.
+PDN_HPITCH: 154.135
+PDN_HOFFSET: 61.61
+
 VERILOG_FILES:
   - dir::../src/rv32i_core.v
   - dir::../src/rv32i_periph.v
@@ -227,30 +244,42 @@ MACROS:
     # top edge (2450.72). No die enlargement. All orientation N.
     # Instance names are the full hierarchical names from the
     # synthesized netlist.
+    # Macro column x-shift (trial 6, adopted 2026-12-11): per-column
+    # x-shift of the macro clusters off the vertical met4 PDN grid
+    # straps, on top of the trial-5 config (PDN_HPITCH/HOFFSET
+    # unchanged). Left column x 20.0 -> 29.55 (+9.55 um), right
+    # column x 1744.56 -> 1748.16 (+3.60 um). Derivation:
+    # column-shift-feasibility.md (LEF pins + run #11 DEF straps,
+    # overlap threshold 0.99 um): left overlapped pins 12 -> 0
+    # (min strap-to-pin centre distance 0.03 -> 1.28 um), right
+    # 4 -> 0 (0.75 -> 1.05 um). No die growth, row gaps unchanged.
+    # Effect: clearing strap/pin x-overlap cut drt-run-0 residuals
+    # 41 -> 5 (run #16); margins stay thin (worst edge clearance
+    # 0.29/0.06 um), so the PDN_OBSTRUCTIONS below do the rest.
     instances:
       u_periph.u_sram.u_bank0:
-        location: [20.0, 20.0]
+        location: [29.55, 20.0]
         orientation: N
       u_periph.u_sram.u_bank1:
-        location: [20.0, 636.54]
+        location: [29.55, 636.54]
         orientation: N
       u_periph.u_sram.u_bank2:
-        location: [20.0, 1253.08]
+        location: [29.55, 1253.08]
         orientation: N
       u_periph.u_sram.u_bank3:
-        location: [20.0, 1869.62]
+        location: [29.55, 1869.62]
         orientation: N
       u_periph.u_sram.u_bank4:
-        location: [1744.56, 20.0]
+        location: [1748.16, 20.0]
         orientation: N
       u_periph.u_sram.u_bank5:
-        location: [1744.56, 636.54]
+        location: [1748.16, 636.54]
         orientation: N
       u_periph.u_sram.u_bank6:
-        location: [1744.56, 1253.08]
+        location: [1748.16, 1253.08]
         orientation: N
       u_periph.u_sram.u_bank7:
-        location: [1744.56, 1869.62]
+        location: [1748.16, 1869.62]
         orientation: N
 
 EXTRA_LEFS:
@@ -287,3 +316,37 @@ PDN_MACRO_CONNECTIONS:
 # no RTL; it only widens the DPL site search.
 PL_MAX_DISPLACEMENT_X: 1000
 PL_MAX_DISPLACEMENT_Y: 1000
+
+# PDN obstructions (trial 7, adopted 2026-12-11 after run #17):
+# retreat vertical met4 PDN strap tips from SRAM pin fields.
+# Run #17 result: strap tips verified at 10.22-10.32 um from bank
+# edges, drt-run-1 survived (DRT-1231 wall of runs #13-#16 gone),
+# drt-run-0 = 0, final TrDRC = 0 (baseline 231), local KLayout
+# DRC = 0 (baseline 20), TT setup +4.7197 / hold +0.2068 ns.
+# Only change: PDN_OBSTRUCTIONS met4 strips, 10 um deep, along
+# every bank bottom/top edge, x inset to bank_x+70 .. bank_x+665
+# (pin field x-offset 80.24..654.54; power frame ends at
+# 4.76..6.5 / 680..681.74 left clear). LibreLane flow order:
+# Odb.AddPDNObstructions -> OpenROAD.GeneratePDN ->
+# Odb.RemovePDNObstructions, so signal routing is unaffected;
+# only PDN shapes are kept out. Strap tips currently end
+# 0.60 um from the bank edge (run #16 DEF); strips should push
+# them to ~10 um, opening a south/north access channel to the
+# pin band instead of the single marginal west corridor.
+PDN_OBSTRUCTIONS:
+  - ["met4", 99.55, 10.00, 694.55, 20.00]
+  - ["met4", 99.55, 436.54, 694.55, 446.54]
+  - ["met4", 99.55, 626.54, 694.55, 636.54]
+  - ["met4", 99.55, 1053.08, 694.55, 1063.08]
+  - ["met4", 99.55, 1243.08, 694.55, 1253.08]
+  - ["met4", 99.55, 1669.62, 694.55, 1679.62]
+  - ["met4", 99.55, 1859.62, 694.55, 1869.62]
+  - ["met4", 99.55, 2286.16, 694.55, 2296.16]
+  - ["met4", 1818.16, 10.00, 2413.16, 20.00]
+  - ["met4", 1818.16, 436.54, 2413.16, 446.54]
+  - ["met4", 1818.16, 626.54, 2413.16, 636.54]
+  - ["met4", 1818.16, 1053.08, 2413.16, 1063.08]
+  - ["met4", 1818.16, 1243.08, 2413.16, 1253.08]
+  - ["met4", 1818.16, 1669.62, 2413.16, 1679.62]
+  - ["met4", 1818.16, 1859.62, 2413.16, 1869.62]
+  - ["met4", 1818.16, 2286.16, 2413.16, 2296.16]
