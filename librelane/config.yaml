@@ -318,3 +318,34 @@ PDN_MACRO_CONNECTIONS:
 # no RTL; it only widens the DPL site search.
 PL_MAX_DISPLACEMENT_X: 1000
 PL_MAX_DISPLACEMENT_Y: 1000
+
+# TRIAL 7 DRAFT (2026-12-11, NOT dispatched): PDN obstructions to
+# retreat vertical met4 PDN strap tips from SRAM pin fields.
+# Base = trial 6 config (column x-shift kept; drt-run-0 was 5).
+# Only change: PDN_OBSTRUCTIONS met4 strips, 10 um deep, along
+# every bank bottom/top edge, x inset to bank_x+70 .. bank_x+665
+# (pin field x-offset 80.24..654.54; power frame ends at
+# 4.76..6.5 / 680..681.74 left clear). LibreLane flow order:
+# Odb.AddPDNObstructions -> OpenROAD.GeneratePDN ->
+# Odb.RemovePDNObstructions, so signal routing is unaffected;
+# only PDN shapes are kept out. Strap tips currently end
+# 0.60 um from the bank edge (run #16 DEF); strips should push
+# them to ~10 um, opening a south/north access channel to the
+# pin band instead of the single marginal west corridor.
+PDN_OBSTRUCTIONS:
+  - ["met4", 99.55, 10.00, 694.55, 20.00]
+  - ["met4", 99.55, 436.54, 694.55, 446.54]
+  - ["met4", 99.55, 626.54, 694.55, 636.54]
+  - ["met4", 99.55, 1053.08, 694.55, 1063.08]
+  - ["met4", 99.55, 1243.08, 694.55, 1253.08]
+  - ["met4", 99.55, 1669.62, 694.55, 1679.62]
+  - ["met4", 99.55, 1859.62, 694.55, 1869.62]
+  - ["met4", 99.55, 2286.16, 694.55, 2296.16]
+  - ["met4", 1818.16, 10.00, 2413.16, 20.00]
+  - ["met4", 1818.16, 436.54, 2413.16, 446.54]
+  - ["met4", 1818.16, 626.54, 2413.16, 636.54]
+  - ["met4", 1818.16, 1053.08, 2413.16, 1063.08]
+  - ["met4", 1818.16, 1243.08, 2413.16, 1253.08]
+  - ["met4", 1818.16, 1669.62, 2413.16, 1679.62]
+  - ["met4", 1818.16, 1859.62, 2413.16, 1869.62]
+  - ["met4", 1818.16, 2286.16, 2413.16, 2296.16]
