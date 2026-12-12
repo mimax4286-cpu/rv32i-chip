@@ -68,6 +68,13 @@ DESIGN_NAME: rv32i_soc_top
 PDN_HPITCH: 154.135
 PDN_HOFFSET: 61.61
 
+# Trial 9 (2026-12-12): Magic DRC on DEF+LEF abstracts instead of
+# reading Magic's own streamed GDS. Run #19 died in that read:
+# Magic-generated cells (random names uniquified with $1) conflicted
+# on read-back and the >=143 MB file starved the hosted runner.
+# Cell internals are covered by KLayout DRC = 0 + PDK-proven macro.
+MAGIC_DRC_USE_GDS: false
+
 VERILOG_FILES:
   - dir::../src/rv32i_core.v
   - dir::../src/rv32i_periph.v
