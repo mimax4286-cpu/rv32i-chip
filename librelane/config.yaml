@@ -75,6 +75,17 @@ PDN_HOFFSET: 61.61
 # Cell internals are covered by KLayout DRC = 0 + PDK-proven macro.
 MAGIC_DRC_USE_GDS: false
 
+# Trial 10 (proposed 2026-12-13, NOT approved/dispatched): load the SRAM
+# macro SPICE view into Netgen circuit2 via EXTRA_SPICE_MODELS. Run #20
+# netgen aborted (buffer overflow) at the first SRAM instance in pnl.v
+# because no SPICE definition for the macro was loaded (placeholder cell).
+# Macro SPICE: 2,113,204 bytes, top .SUBCKT name = macro name, 125 pins
+# matching the LEF (incl. vccd1/vssd1, which pnl.v connects). The
+# /home/hatch/.ciel prefix is rewritten to $PDK_ROOT by the workflow sed,
+# same as the macro gds/lef paths below. Single change vs trial 9 config.
+EXTRA_SPICE_MODELS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/spice/sky130_sram_2kbyte_1rw1r_32x512_8.spice
+
 VERILOG_FILES:
   - dir::../src/rv32i_core.v
   - dir::../src/rv32i_periph.v
