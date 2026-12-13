@@ -59,6 +59,7 @@ jobs:
           sudo bash colab-tools/04_klayout.sh
           bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh    # /usr/local へ入れるため sudo (設計書 §6)
+          sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh           # キャッシュヒット時は ciel enable のみで短時間 (想定)
           bash colab-tools/verify_tools.sh || true   # 判定はログに残す (想定はケースB)
 
@@ -73,8 +74,6 @@ jobs:
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
             -T OpenROAD.GlobalRouting \
-            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
-            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
             librelane/config_colab.yaml
 
       # --- チェックポイントを Release 資産へ ---
@@ -125,6 +124,7 @@ jobs:
           sudo bash colab-tools/04_klayout.sh
           bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh
+          sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh
 
       # --- チェックポイント復元 ---
@@ -155,8 +155,6 @@ jobs:
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.GlobalRouting -T OpenROAD.RepairAntennas \
-            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
-            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
             librelane/config_colab.yaml
 
       - name: Re-run GlobalRouting after antenna repair
@@ -167,8 +165,6 @@ jobs:
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.GlobalRouting -T OpenROAD.GlobalRouting \
-            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
-            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
             librelane/config_colab.yaml
 
       # ステップ60 Odb.CheckDesignAntennaProperties は実行#4・#5 の両方で
@@ -192,8 +188,6 @@ jobs:
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.DetailedRouting \
-            -S Magic.StreamOut -S Magic.WriteLEF -S Magic.DRC \
-            -S Magic.SpiceExtraction -S Netgen.LVS -S KLayout.XOR \
             -S Odb.CheckDesignAntennaProperties -S KLayout.Render -S KLayout.DRC \
             librelane/config_colab.yaml
 
@@ -222,4 +216,7 @@ jobs:
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
             librelane/runs/${{ env.RUN_TAG }}/*-openroad-detailedrouting/drt-run-*/rv32i_soc_top.drc
+            librelane/runs/${{ env.RUN_TAG }}/*-magic-drc/reports/*
+            librelane/runs/${{ env.RUN_TAG }}/*-netgen-lvs/reports/*
+            librelane/runs/${{ env.RUN_TAG }}/*-klayout-xor/xor.xml
           if-no-files-found: ignore
