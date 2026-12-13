@@ -59,6 +59,7 @@ jobs:
           sudo bash colab-tools/04_klayout.sh
           bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh    # /usr/local へ入れるため sudo (設計書 §6)
+          sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh           # キャッシュヒット時は ciel enable のみで短時間 (想定)
           bash colab-tools/verify_tools.sh || true   # 判定はログに残す (想定はケースB)
 
@@ -123,6 +124,7 @@ jobs:
           sudo bash colab-tools/04_klayout.sh
           bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh
+          sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh
 
       # --- チェックポイント復元 ---
