@@ -6,7 +6,7 @@
 # チェックポイントと同じ Release へアップロードする。
 cd "$(dirname "$0")/.."
 
-RUN_DIR="librelane/runs/colab200a"
+RUN_DIR="chip/runs/colab200a"
 if [ ! -d "$RUN_DIR" ]; then
     echo "ERROR: $RUN_DIR がありません。フローがまだ走っていないようです。" >&2
     exit 1
@@ -16,7 +16,7 @@ echo "===== final/metrics.json (抜粋) ====="
 if [ -f "$RUN_DIR/final/metrics.json" ]; then
     python3 - <<'EOF'
 import json
-with open("librelane/runs/colab200a/final/metrics.json") as f:
+with open("chip/runs/colab200a/final/metrics.json") as f:
     m = json.load(f)
 keys = [k for k in sorted(m) if any(
     s in k.lower() for s in ("drc", "violation", "slack", "wns", "tns",
