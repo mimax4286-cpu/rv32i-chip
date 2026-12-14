@@ -1,6 +1,6 @@
 name: rv32i-librelane-colab200a
 
-# RV32I (rv32i_soc_top) LibreLane フロー、GitHub Actions 実行経路。
+# RV32I (rv32i_chip: SoC + pad ring) LibreLane Chip フロー、GitHub Actions 実行経路。
 # 設計: github-actions-design.md (2026-12-06)
 #   Job A: セットアップ -> フローを GlobalRouting まで (-T) -> run dir を
 #          Release 資産 (タグ ckpt-colab200a-<run_id>-<run_attempt>) へ
@@ -57,7 +57,7 @@ jobs:
           bash colab-tools/02_python.sh        # venv を .venv-gha に作る
           sudo bash colab-tools/03_openroad.sh
           sudo bash colab-tools/04_klayout.sh
-          bash colab-tools/05_yosys_shim.sh
+          sudo bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh    # /usr/local へ入れるため sudo (設計書 §6)
           sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh           # キャッシュヒット時は ciel enable のみで短時間 (想定)
@@ -70,11 +70,13 @@ jobs:
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
           export OMP_NUM_THREADS=4
           sed "s|/home/hatch/.ciel|$PDK_ROOT|g" \
-            librelane/config.yaml > librelane/config_colab.yaml
+            chip/config.yaml > chip/config_colab.yaml
+          cd chip
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --flow Chip --with-initial-state state_in.json \
             --run-tag "$RUN_TAG" \
             -T OpenROAD.GlobalRouting \
-            librelane/config_colab.yaml
+            config_colab.yaml
 
       # --- チェックポイントを Release 資産へ ---
       - name: Package and upload checkpoint
@@ -84,10 +86,10 @@ jobs:
         run: |
           TAG="ckpt-${RUN_TAG}-${{ github.run_id }}-${{ github.run_attempt }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          tar czf /tmp/ckpt.tar.gz -C librelane/runs "$RUN_TAG"
+          tar czf /tmp/ckpt.tar.gz -C chip/runs "$RUN_TAG"
           gh release create "$TAG" /tmp/ckpt.tar.gz \
             --title "checkpoint $RUN_TAG run ${{ github.run_id }} attempt ${{ github.run_attempt }}" \
-            --notes "Run dir at GlobalRouting (Job A product). Restore into librelane/runs/."
+            --notes "Run dir at GlobalRouting (Job A product). Restore into chip/runs/."
 
   job-b:
     name: "B: restore -> resume from GlobalRouting -> finish"
@@ -122,7 +124,7 @@ jobs:
           bash colab-tools/02_python.sh
           sudo bash colab-tools/03_openroad.sh
           sudo bash colab-tools/04_klayout.sh
-          bash colab-tools/05_yosys_shim.sh
+          sudo bash colab-tools/05_yosys_shim.sh
           sudo bash colab-tools/06_magic.sh
           sudo bash colab-tools/08_netgen.sh   # 試行⑪: netgen 1.5.336 ソースビルド
           bash colab-tools/07_pdk.sh
@@ -134,10 +136,10 @@ jobs:
         run: |
           gh release download "$CKPT_TAG" \
             --pattern 'ckpt.tar.gz' --dir /tmp
-          mkdir -p librelane/runs
-          tar xzf /tmp/ckpt.tar.gz -C librelane/runs
+          mkdir -p chip/runs
+          tar xzf /tmp/ckpt.tar.gz -C chip/runs
           # 再開の必須前提: GRT ステップの入力が存在すること (再開手順書どおり)
-          ls librelane/runs/${RUN_TAG}/*-openroad-globalrouting/state_in.json
+          ls chip/runs/${RUN_TAG}/*-openroad-globalrouting/state_in.json
 
       # --- GRT から再開 (ケースB)。ただし DRT の前に「修復後 GRT」を挟む3段構成 ---
       # 理由 (2026-12-06 ローカル検証で確定): RepairAntennas のリーガライズで
@@ -151,21 +153,25 @@ jobs:
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
           export OMP_NUM_THREADS=4
           sed "s|/home/hatch/.ciel|$PDK_ROOT|g" \
-            librelane/config.yaml > librelane/config_colab.yaml
+            chip/config.yaml > chip/config_colab.yaml
+          cd chip
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --flow Chip \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.GlobalRouting -T OpenROAD.RepairAntennas \
-            librelane/config_colab.yaml
+            config_colab.yaml
 
       - name: Re-run GlobalRouting after antenna repair
         run: |
           . .venv-gha/bin/activate
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
           export OMP_NUM_THREADS=4
+          cd chip
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --flow Chip \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.GlobalRouting -T OpenROAD.GlobalRouting \
-            librelane/config_colab.yaml
+            config_colab.yaml
 
       # ステップ60 Odb.CheckDesignAntennaProperties は実行#4・#5 の両方で
       # 開始直後にエラーメッセージなしでプロセスが突然死した (2回連続で再現)。
@@ -185,11 +191,13 @@ jobs:
           . .venv-gha/bin/activate
           export PATH="${{ github.workspace }}/colab-bin:$PATH"
           export OMP_NUM_THREADS=4
+          cd chip
           librelane --manual-pdk --pdk-root "$PDK_ROOT" \
+            --flow Chip \
             --run-tag "$RUN_TAG" \
             -F OpenROAD.DetailedRouting \
-            -S Odb.CheckDesignAntennaProperties -S KLayout.Render -S KLayout.DRC \
-            librelane/config_colab.yaml
+            -S KLayout.Render -S KLayout.DRC \
+            config_colab.yaml
 
       # --- 結果の回収 ---
       - name: Collect and upload results
@@ -210,13 +218,13 @@ jobs:
         with:
           name: flow-logs-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            librelane/runs/${{ env.RUN_TAG }}/flow.log
-            librelane/runs/${{ env.RUN_TAG }}/**/*.log
-            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.guide
-            librelane/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
-            librelane/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
-            librelane/runs/${{ env.RUN_TAG }}/*-openroad-detailedrouting/drt-run-*/rv32i_soc_top.drc
-            librelane/runs/${{ env.RUN_TAG }}/*-magic-drc/reports/*
-            librelane/runs/${{ env.RUN_TAG }}/*-netgen-lvs/reports/*
-            librelane/runs/${{ env.RUN_TAG }}/*-klayout-xor/xor.xml
+            chip/runs/${{ env.RUN_TAG }}/flow.log
+            chip/runs/${{ env.RUN_TAG }}/**/*.log
+            chip/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.guide
+            chip/runs/${{ env.RUN_TAG }}/*-openroad-globalrouting/*.def
+            chip/runs/${{ env.RUN_TAG }}/*-openroad-repairantennas/**/*.def
+            chip/runs/${{ env.RUN_TAG }}/*-openroad-detailedrouting/drt-run-*/rv32i_chip.drc
+            chip/runs/${{ env.RUN_TAG }}/*-magic-drc/reports/*
+            chip/runs/${{ env.RUN_TAG }}/*-netgen-lvs/reports/*
+            chip/runs/${{ env.RUN_TAG }}/*-klayout-xor/xor.xml
           if-no-files-found: ignore
