@@ -32,8 +32,16 @@
 //   0x1000_0200 - 0x1000_02FF  Timer
 //   otherwise                 unmapped: read 0, write ignored (v1.0 fixed)
 //
-// UART is a minimal TX serializer (115200 bps @ 50 MHz default divider);
-// RX is a stub in v1 (rx_ready = 0, rx data = 0). Timer is a 32-bit
+// UART is a minimal TX serializer + RX receiver (115200 bps @ 50 MHz
+// default divider, DIV shared). RX (implemented 2026-12-14, option A):
+// 8N1, polling only, no interrupt. STATUS bit0 = rx_ready; reading
+// RXDATA returns the received byte and clears rx_ready. 1-byte
+// buffer: on overrun the old byte is kept and the new byte dropped
+// (no overrun flag). uart_rx passes a 2-FF synchronizer; the start
+// bit is verified at mid-bit (false starts/glitches are rejected),
+// data/stop are sampled at mid-bit every DIV+1 cycles (same bit
+// period as TX). A stop bit sampled as 0 discards the byte (framing
+// error, no flag). Timer is a 32-bit
 // free-running counter with a compare register; timer_irq is level
 // sensitive and feeds mip.mtip in the core.
 //
@@ -63,7 +71,7 @@ module rv32i_periph (
     // Timer interrupt (level)
     output wire        timer_irq,
     // UART pins
-    input  wire        uart_rx,         // v1: not used (RX stub)
+    input  wire        uart_rx,
     output wire        uart_tx,
     // GPIO pins
     input  wire [7:0]  gpio_in,
@@ -90,6 +98,17 @@ module rv32i_periph (
 
     assign uart_tx = uart_tx_busy ? uart_tx_shift[0] : 1'b1;
 
+    // UART RX receiver (8N1, polling; see header comment).
+    reg        uart_rx_sync0;   // 2-FF synchronizer, stage 1
+    reg        uart_rx_sync1;   // 2-FF synchronizer, stage 2
+    reg        uart_rx_prev;    // synced value last cycle (edge detect)
+    reg        uart_rx_busy;
+    reg [3:0]  uart_rx_bit;     // 0=start, 1..8=data[0..7], 9=stop
+    reg [15:0] uart_rx_div_cnt;
+    reg [7:0]  uart_rx_shift;
+    reg [7:0]  uart_rx_data;    // 1-byte receive buffer
+    reg        uart_rx_ready;   // STATUS bit0
+
     // ------------------------------------------------------------------
     // GPIO registers
     // ------------------------------------------------------------------
@@ -112,6 +131,8 @@ module rv32i_periph (
     // ------------------------------------------------------------------
     // Address decode
     // ------------------------------------------------------------------
+    wire rxdata_read = dmem_read && (dmem_addr[31:8] == 24'h100000) &&
+                       (dmem_addr[7:0] == 8'h08);
     wire in_ram   = (dmem_addr[31:16] == 16'h0000);
     wire in_uart  = (dmem_addr[31:8]  == 24'h100000);
     wire in_gpio  = (dmem_addr[31:8]  == 24'h100001);
@@ -189,8 +210,8 @@ module rv32i_periph (
             imem_rdata_r = sram_i_rdata;
         else if (imem_addr[31:8] == 24'h100000) begin
             case (imem_addr[7:0])
-                8'h04: imem_rdata_r = {29'b0, 1'b0, ~uart_tx_busy, 1'b0};
-                8'h08: imem_rdata_r = 32'b0;
+                8'h04: imem_rdata_r = {29'b0, 1'b0, ~uart_tx_busy, uart_rx_ready};
+                8'h08: imem_rdata_r = {24'b0, uart_rx_data};
                 8'h0c: imem_rdata_r = {16'b0, uart_div};
                 default: imem_rdata_r = 32'b0;
             endcase
@@ -217,8 +238,8 @@ module rv32i_periph (
             dmem_rdata_r = sram_d_rdata;
         else if (dmem_addr[31:8] == 24'h100000) begin
             case (dmem_addr[7:0])
-                8'h04: dmem_rdata_r = {29'b0, 1'b0, ~uart_tx_busy, 1'b0}; // STATUS: bit1=tx_ready
-                8'h08: dmem_rdata_r = 32'b0;                              // RXDATA (stub)
+                8'h04: dmem_rdata_r = {29'b0, 1'b0, ~uart_tx_busy, uart_rx_ready}; // STATUS: bit1=tx_ready, bit0=rx_ready
+                8'h08: dmem_rdata_r = {24'b0, uart_rx_data};                       // RXDATA: read clears rx_ready
                 8'h0c: dmem_rdata_r = {16'b0, uart_div};                  // DIV
                 default: dmem_rdata_r = 32'b0;
             endcase
@@ -256,6 +277,15 @@ module rv32i_periph (
             uart_div_cnt   <= 16'b0;
             uart_tx_last   <= 8'b0;
             uart_tx_count  <= 32'b0;
+            uart_rx_sync0  <= 1'b1;
+            uart_rx_sync1  <= 1'b1;
+            uart_rx_prev   <= 1'b1;
+            uart_rx_busy   <= 1'b0;
+            uart_rx_bit    <= 4'b0;
+            uart_rx_div_cnt <= 16'b0;
+            uart_rx_shift  <= 8'b0;
+            uart_rx_data   <= 8'b0;
+            uart_rx_ready  <= 1'b0;
             gpio_dir       <= 8'b0;
             gpio_out_r     <= 8'b0;
             timer_ctrl     <= 1'b0;
@@ -279,6 +309,59 @@ module rv32i_periph (
                     uart_tx_cnt <= uart_tx_cnt - 4'd1;
                 end else begin
                     uart_div_cnt <= uart_div_cnt + 16'b1;
+                end
+            end
+
+            // --- UART RX receiver ---
+            // 2-FF synchronizer + falling-edge detect on the synced line.
+            uart_rx_sync0 <= uart_rx;
+            uart_rx_sync1 <= uart_rx_sync0;
+            uart_rx_prev  <= uart_rx_sync1;
+
+            // RXDATA read clears rx_ready. Placed before the receiver
+            // FSM so that a byte completing in the same cycle as the
+            // read wins (its set assignment below overrides this clear).
+            if (rxdata_read)
+                uart_rx_ready <= 1'b0;
+
+            if (!uart_rx_busy) begin
+                // Idle: start bit begins on a falling edge.
+                if (uart_rx_prev && !uart_rx_sync1) begin
+                    uart_rx_busy    <= 1'b1;
+                    uart_rx_bit     <= 4'd0;
+                    uart_rx_div_cnt <= 16'b0;
+                end
+            end else if (uart_rx_bit == 4'd0) begin
+                // Verify the start bit at mid-bit; reject glitches.
+                if (uart_rx_div_cnt >= {1'b0, uart_div[15:1]}) begin
+                    uart_rx_div_cnt <= 16'b0;
+                    if (!uart_rx_sync1)
+                        uart_rx_bit <= 4'd1;
+                    else
+                        uart_rx_busy <= 1'b0; // false start
+                end else begin
+                    uart_rx_div_cnt <= uart_rx_div_cnt + 16'd1;
+                end
+            end else begin
+                // Data bits and stop bit: sample every DIV+1 cycles
+                // (same bit period as TX), landing at mid-bit.
+                if (uart_rx_div_cnt >= uart_div) begin
+                    uart_rx_div_cnt <= 16'b0;
+                    if (uart_rx_bit <= 4'd8) begin
+                        uart_rx_shift <= {uart_rx_sync1, uart_rx_shift[7:1]};
+                        uart_rx_bit   <= uart_rx_bit + 4'd1;
+                    end else begin
+                        // Stop bit: accept only if sampled 1, and only
+                        // if the 1-byte buffer is empty (overrun keeps
+                        // the old byte and drops the new one).
+                        uart_rx_busy <= 1'b0;
+                        if (uart_rx_sync1 && (!uart_rx_ready || rxdata_read)) begin
+                            uart_rx_data  <= uart_rx_shift;
+                            uart_rx_ready <= 1'b1;
+                        end
+                    end
+                end else begin
+                    uart_rx_div_cnt <= uart_rx_div_cnt + 16'd1;
                 end
             end
 
