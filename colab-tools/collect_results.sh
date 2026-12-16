@@ -53,6 +53,16 @@ fi
 if [ -n "$GDS_REL" ]; then
     TAR_PATHS="$TAR_PATHS $GDS_REL"
 fi
+
+# LVS入力保存 (2026-12-16): netgen無言終了のローカル再現用に
+# 抽出SPICE (Magic.SpiceExtraction) と lvs_script.lvs (Netgen.LVS)
+# を含むステップディレクトリごと回収する。結果には影響しない。
+for d in "$RUN_DIR"/*-magic-spiceextraction "$RUN_DIR"/*-netgen-lvs; do
+    if [ -d "$d" ]; then
+        TAR_PATHS="$TAR_PATHS ${d#$RUN_DIR/}"
+        echo "LVS入力保存を回収対象に追加: ${d#$RUN_DIR/}"
+    fi
+done
 tar czf "$OUT" -C "$RUN_DIR" $TAR_PATHS
 ls -la "$OUT"
 echo "結果ファイル: $(pwd)/$OUT (ワークフローが Release 資産へアップロードします)"
