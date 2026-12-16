@@ -1,0 +1,258 @@
+# chip/config.yaml -- LibreLane Chip flow for rv32i_chip (SoC + pad ring)
+# Spec: pad-ring-spec-draft.md (approved 2026-12-14): QFN32-class,
+# learning use. Entry is a pre-synthesized gate netlist
+# (chip/src/chip.nl.v from chip/synth_chip.ys) handed to the flow via
+# chip/state_in.json -- the TD4 chip build entry style. Run from this
+# directory:
+#     librelane --manual-pdk --pdk-root $HOME/.ciel --flow Chip \
+#         --run-tag <tag> --with-initial-state state_in.json config.yaml
+#
+# Floorplan: the proven core floorplan (trial 7 geometry, run #17/#18
+# TrDRC 0) translated by (+230, +230) um inside a die grown by 230 um
+# on every side for the pad ring (pad depth 210.965 + escape):
+#   die  2453.565 x 2464.285 -> 2913.565 x 2924.285 um (+41% area)
+#   core (5.52,10.88)-(2447.66,2450.72)
+#        -> (235.52,240.88)-(2677.66,2680.72)
+#   SRAM banks, PDN_OBSTRUCTIONS: every absolute coordinate +230/+230
+#   (tables below). PDN_HPITCH/HOFFSET unchanged initially; whether
+#   pdngen strap phase anchors to core or die origin must be measured
+#   in the first local GeneratePDN run and the offsets corrected if
+#   the strap-to-bank geometry moved (trial 5/6/7 geometry is the
+#   whole point of the translation).
+# Instance names gained the u_soc. prefix (chip top wraps the SoC).
+#
+# Signoff settings carried over from main config (blob f1124eb0):
+# MAGIC_DRC_USE_GDS false, EXTRA_SPICE_MODELS (SRAM macro SPICE),
+# TT-only timing judgement, GRT_ALLOW_CONGESTION, PL_MAX_DISPLACEMENT.
+# ef_io pads have NO SPICE subcircuits in the PDK (sky130_fd_io.spice
+# holds fd_io internals only; PAD_SPICE_MODELS is commented out in the
+# PDK config), so LVS must treat pads as blackboxes -- first-time
+# unknown, to be measured on the leg=all run.
+
+DESIGN_NAME: rv32i_chip
+VERILOG_FILES:
+  - dir::src/chip.nl.v
+CLOCK_PORT: clk_pad
+CLOCK_PERIOD: 50
+# Design SDC: clock on the clk pad core-side pin (TD4 lesson:
+# port-defined clock segfaults OpenSTA report_power through the pad).
+PNR_SDC_FILE: dir::rv32i_chip.sdc
+SIGNOFF_SDC_FILE: dir::rv32i_chip.sdc
+
+FP_SIZING: absolute
+DIE_AREA: [0, 0, 2913.565, 2924.285]
+CORE_AREA: [235.52, 240.88, 2677.66, 2680.72]
+
+# Trial 5 PDN stripe placement, unchanged (see header note on phase).
+PDN_HPITCH: 154.135
+PDN_HOFFSET: 61.61
+
+MAGIC_DRC_USE_GDS: false
+EXTRA_SPICE_MODELS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/spice/sky130_sram_2kbyte_1rw1r_32x512_8.spice
+
+# Run #23: netgen died silently mid DEVICE-mismatch enumeration
+# (report line 21,011). Ignore the 8 physical-cell classes whose
+# count diffs are the verified benign VPB-island artifact, plus
+# ef_io bus slices, to shrink enumeration and obtain the verdict.
+LVS_IGNORE_CELLS:
+  - sky130_fd_sc_hd__decap_3
+  - sky130_fd_sc_hd__decap_4
+  - sky130_fd_sc_hd__decap_6
+  - sky130_fd_sc_hd__decap_8
+  - sky130_fd_sc_hd__decap_12
+  - sky130_fd_sc_hd__fill_1
+  - sky130_fd_sc_hd__fill_2
+  - sky130_fd_sc_hd__diode_2
+  - sky130_ef_io__com_bus_slice_1um
+  - sky130_ef_io__com_bus_slice_5um
+  - sky130_ef_io__com_bus_slice_10um
+  - sky130_ef_io__com_bus_slice_20um
+
+GRT_ALLOW_CONGESTION: true
+SETUP_VIOLATION_CORNERS:
+  - "*tt*"
+HOLD_VIOLATION_CORNERS:
+  - "*tt*"
+TIMING_VIOLATION_CORNERS:
+  - "*tt*"
+PDK: sky130A
+STD_CELL_LIBRARY: sky130_fd_sc_hd
+
+# Ciel PDK LIB workaround, same as main config.
+DEFAULT_CORNER: "nom_tt_025C_1v80"
+LIB:
+  "*_tt_025C_1v80":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+  "*_ff_n40C_1v95":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__ff_n40C_1v95.lib
+  "*_ss_100C_1v60":
+    - /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__ss_100C_1v60.lib
+
+PDN_CORE_RING: true
+# Pad supply pins are pg_pins (absent from the netlist); hook globally.
+# One power + one ground pin per entry (TD4 pattern). IO_CORNER
+# instances deliberately excluded (pdngen memory blowup, TD4 run h).
+PDN_MACRO_CONNECTIONS:
+  - "u_pad_.* VPWR VGND VCCD VSSD"
+  - "u_pad_.* vddio vssio VDDIO VSSIO"
+  - "u_pad_.* vddio vssio VDDIO_Q VSSIO_Q"
+  - "u_pad_.* vddio vssio VDDA VSSA"
+  - "u_pad_.* vddio vssio VSWITCH VSSIO"
+  - "u_pad_.* vddio vssio VCCHIB VSSIO"
+  - ".*u_bank[0-7] vccd1 vssd1 vccd1 vssd1"
+# IR-drop report cannot pass for a pad ring (PSM-0069, TD4 reason).
+RUN_IRDROP_REPORT: false
+# PSM grid check likewise cannot see through the pads: at GeneratePDN
+# it reported 3,445,579 "unconnected shape" violations (DRCFILL and
+# FOLLOWPIN shapes that are present identically in the clean run #18
+# DEF, where the count was 0 with a die-edge VPWR pin as source).
+# TD4's chip run showed the same phenomenon (1,996,836) and still
+# produced DRC-0 GDS. Grid connectivity is arbitrated by LVS and the
+# strap geometry measurement instead; do not fail the flow on PSM.
+ERROR_ON_PDN_VIOLATIONS: false
+
+PL_MAX_DISPLACEMENT_X: 1000
+PL_MAX_DISPLACEMENT_Y: 1000
+
+PAD_SITE_NAME: sky130_io
+PAD_CORNER_SITE_NAME: sky130_io_corner
+PAD_FAKE_SITES:
+  sky130_io: [1.0, 200]
+  sky130_io_corner: [200.0, 204.0]
+# TD4 alignment pass (core-edge datum) -- without it connect_by_
+# abutment shorts AMUXBUS_B into VDDIO_Q.
+PAD_CFG: dir::pad_cfg.tcl
+PAD_CORNER:
+  - sky130_ef_io__corner_pad
+PAD_FILLERS:
+  - sky130_ef_io__com_bus_slice_20um
+  - sky130_ef_io__com_bus_slice_10um
+  - sky130_ef_io__com_bus_slice_5um
+  - sky130_ef_io__com_bus_slice_1um
+PAD_PLACE_IO_TERMINALS:
+  - "sky130_ef_io__gpiov2_pad_wrapped/PAD"
+  - "sky130_ef_io__vccd_lvc_clamped_pad/VCCD_PAD"
+  - "sky130_ef_io__vssd_lvc_clamped_pad/VSSD_PAD"
+  - "sky130_ef_io__vddio_hvc_clamped_pad/VDDIO_PAD"
+  - "sky130_ef_io__vssio_hvc_clamped_pad/VSSIO_PAD"
+
+# Pad order per side: corner power set split 2+2 (TD4 style), signal
+# order = librelane/pin_order.cfg. Bonded in QFN32 (one per supply,
+# spread over sides): N u_pad_vddio_ne, E u_pad_vssd_ne,
+# S u_pad_vssio_sw, W u_pad_vccd_sw.
+PAD_NORTH:
+  - u_pad_vccd_nw
+  - u_pad_vssd_nw
+  - u_pad_gpio_in0
+  - u_pad_gpio_in1
+  - u_pad_gpio_in2
+  - u_pad_gpio_in3
+  - u_pad_gpio_in4
+  - u_pad_gpio_in5
+  - u_pad_gpio_in6
+  - u_pad_vddio_ne
+  - u_pad_vssio_ne
+PAD_EAST:
+  - u_pad_vccd_ne
+  - u_pad_vssd_ne
+  - u_pad_gpio_in7
+  - u_pad_gpio_out0
+  - u_pad_gpio_out1
+  - u_pad_gpio_out2
+  - u_pad_gpio_out3
+  - u_pad_gpio_out4
+  - u_pad_gpio_out5
+  - u_pad_vddio_se
+  - u_pad_vssio_se
+PAD_SOUTH:
+  - u_pad_vddio_sw
+  - u_pad_vssio_sw
+  - u_pad_gpio_out6
+  - u_pad_gpio_out7
+  - u_pad_gpio_oe0
+  - u_pad_gpio_oe1
+  - u_pad_gpio_oe2
+  - u_pad_gpio_oe3
+  - u_pad_gpio_oe4
+  - u_pad_vccd_se
+  - u_pad_vssd_se
+PAD_WEST:
+  - u_pad_vddio_nw
+  - u_pad_vssio_nw
+  - u_pad_gpio_oe5
+  - u_pad_gpio_oe6
+  - u_pad_gpio_oe7
+  - u_pad_clk
+  - u_pad_rst_n
+  - u_pad_uart_rx
+  - u_pad_uart_tx
+  - u_pad_vccd_sw
+  - u_pad_vssd_sw
+
+MACROS:
+  sky130_sram_2kbyte_1rw1r_32x512_8:
+    gds:
+      - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds
+    lef:
+      - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef
+    lib:
+      "*":
+        - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib
+    vh:
+      - dir::../librelane/sram_macro_bb.v
+    instances:
+      u_soc.u_periph.u_sram.u_bank0:
+        location: [259.55, 250.00]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank1:
+        location: [259.55, 866.54]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank2:
+        location: [259.55, 1483.08]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank3:
+        location: [259.55, 2099.62]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank4:
+        location: [1978.16, 250.00]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank5:
+        location: [1978.16, 866.54]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank6:
+        location: [1978.16, 1483.08]
+        orientation: N
+      u_soc.u_periph.u_sram.u_bank7:
+        location: [1978.16, 2099.62]
+        orientation: N
+
+EXTRA_LEFS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef
+  - "pdk_dir::libs.ref/sky130_fd_io/lef/sky130_ef_io.lef"
+EXTRA_GDS:
+  - /home/hatch/.ciel/sky130A/libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds
+  - "pdk_dir::libs.ref/sky130_fd_io/gds/sky130_fd_io.gds"
+  - "pdk_dir::libs.ref/sky130_fd_io/gds/sky130_ef_io.gds"
+  - "pdk_dir::libs.ref/sky130_fd_io/gds/sky130_ef_io__gpiov2_pad_wrapped.gds"
+EXTRA_LIBS:
+  - "pdk_dir::libs.ref/sky130_fd_io/lib/sky130_ef_io__gpiov2_pad_wrapped_tt_tt_025C_1v80_3v30.lib"
+
+# Trial 7 PDN obstructions, translated (+230, +230).
+PDN_OBSTRUCTIONS:
+  - ["met4", 329.55, 240.00, 924.55, 250.00]
+  - ["met4", 329.55, 666.54, 924.55, 676.54]
+  - ["met4", 329.55, 856.54, 924.55, 866.54]
+  - ["met4", 329.55, 1283.08, 924.55, 1293.08]
+  - ["met4", 329.55, 1473.08, 924.55, 1483.08]
+  - ["met4", 329.55, 1899.62, 924.55, 1909.62]
+  - ["met4", 329.55, 2089.62, 924.55, 2099.62]
+  - ["met4", 329.55, 2516.16, 924.55, 2526.16]
+  - ["met4", 2048.16, 240.00, 2643.16, 250.00]
+  - ["met4", 2048.16, 666.54, 2643.16, 676.54]
+  - ["met4", 2048.16, 856.54, 2643.16, 866.54]
+  - ["met4", 2048.16, 1283.08, 2643.16, 1293.08]
+  - ["met4", 2048.16, 1473.08, 2643.16, 1483.08]
+  - ["met4", 2048.16, 1899.62, 2643.16, 1909.62]
+  - ["met4", 2048.16, 2089.62, 2643.16, 2099.62]
+  - ["met4", 2048.16, 2516.16, 2643.16, 2526.16]

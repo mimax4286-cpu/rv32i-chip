@@ -1,0 +1,28 @@
+# synth_chip.ys -- pre-synthesis of the RV32I chip top for the Chip flow.
+#
+# Same entry style as the TD4 chip build: map rv32i_chip (SoC core +
+# sky130_ef_io pad blackboxes + SRAM macro blackboxes) to
+# sky130_fd_sc_hd and write chip/src/chip.nl.v + chip/src/chip.json,
+# which chip/state_in.json hands to the flow as its initial state.
+#
+# NOTE: in the repository, ../src/rv32i_sram.v is the main version
+# (blob 29b5fb46). Locally the wrapper was read from
+# ../github-repo/src/rv32i_sram.v because the local src/ copy was
+# still the stale trial-4 version; the netlist is identical either way.
+# Periph includes the UART RX committed to main as 75fa189.
+#
+# Run from this directory (chip/):
+#   yosys synth_chip.ys
+
+read_verilog ../src/rv32i_core.v ../src/rv32i_periph.v \
+    ../src/rv32i_soc_top.v ../src/rv32i_prefix_adder.v \
+    ../src/rv32i_chip.v
+read_verilog ../src/rv32i_sram.v
+read_verilog -lib ../librelane/sram_macro_bb.v
+read_verilog pad_stubs.v
+hierarchy -top rv32i_chip -check
+synth -top rv32i_chip -flatten
+dfflibmap -liberty /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+abc -liberty /home/hatch/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+write_verilog -noattr src/chip.nl.v
+write_json src/chip.json
